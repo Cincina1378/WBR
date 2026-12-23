@@ -55,7 +55,7 @@ async function createSession(db, userId) {
     .bind(await sha256(token), userId, Math.floor(Date.now() / 1000) + 1209600).run();
   return token;
 }
-async function limited(db, key, max = 10, windowSeconds = 900) {
+async function limited(db, key, max = 10, windowSeconds = 180) {
   const now = Math.floor(Date.now() / 1000);
   const row = await db.prepare(
     "SELECT COUNT(*) AS count FROM login_attempts WHERE identifier=? AND created_at>?"
@@ -189,7 +189,7 @@ export default {
         if (!/^[a-zA-Z0-9_]{3,24}$/.test(username) || username.toLowerCase() === "wbr") return error("Kullanıcı adı geçersiz veya rezerve edilmiş.");
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error("E-posta adresi geçersiz.");
         if (password.length < 10 || password.length > 128) return error("Şifre 10-128 karakter olmalı.");
-        if (!await limited(db, "register:" + email, 5, 900)) return error("Çok fazla kayıt kodu isteği. Daha sonra tekrar dene.", 429);
+        if (!await limited(db, "register:" + email, 5, 180)) return error("Çok fazla kayıt kodu isteği. Daha sonra tekrar dene.", 429);
         const exists = await db.prepare("SELECT id FROM users WHERE email=? COLLATE NOCASE OR username=? COLLATE NOCASE LIMIT 1").bind(email, username).first();
         if (exists) return error("Bu kullanıcı adı veya e-posta zaten kayıtlı.", 409);
         const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
@@ -237,8 +237,8 @@ export default {
         const configuredRecipient = "tfyebirligiedittvshorts@gmail.com";
         if (!configuredRecipient || !env.GMAIL_USER || !env.GMAIL_APP_PASSWORD)
           return error("Yönetici e-posta sistemi yapılandırılmamış.", 503);
-        if (!await limited(db, "admin-email-code", 4, 900))
-          return error("Çok fazla kod isteği. 15 dakika sonra tekrar dene.", 429);
+        if (!await limited(db, "admin-email-code", 4, 180))
+          return error("Çok fazla kod isteği. 3 dakika sonra tekrar dene.", 429);
         const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
         const expiresAt = Math.floor(Date.now() / 1000) + 300;
         const codeHash = await sha256(code + ":" + env.GMAIL_APP_PASSWORD);
@@ -264,7 +264,7 @@ export default {
         const body = await request.json();
         const code = String(body.code || "").trim();
         if (!/^\d{6}$/.test(code)) return error("Altı haneli kodu gir.");
-        if (!await limited(db, "admin-code-verify", 8, 900))
+        if (!await limited(db, "admin-code-verify", 8, 180))
           return error("Çok fazla doğrulama denemesi. Daha sonra tekrar dene.", 429);
         const row = await db.prepare(
           "SELECT code_hash,expires_at,attempts FROM admin_login_codes WHERE id=1"
@@ -306,7 +306,7 @@ export default {
         const email = String(body.email || "").trim().toLowerCase();
         const password = String(body.password || "");
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password) return error("E-posta ve şifre gerekli.");
-        if (!await limited(db, "login:" + email, 6, 900)) return error("Çok fazla giriş denemesi. 15 dakika sonra tekrar dene.",429);
+        if (!await limited(db, "login:" + email, 6, 180)) return error("Çok fazla giriş denemesi. 3 dakika sonra tekrar dene.",429);
         const user = await db.prepare("SELECT * FROM users WHERE email=? COLLATE NOCASE LIMIT 1").bind(email).first();
         if (!user) return error("Bu e-posta ile kayıtlı bir WBR hesabı bulunamadı. Önce Hesap Oluştur bölümünden kayıt ol.",404);
         if (user.role === "admin") return error("Yönetici hesabı bu giriş ekranından kullanılamaz. Kullanıcı alanına yalnızca WBR yaz.",403);
