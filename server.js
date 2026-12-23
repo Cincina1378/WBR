@@ -21,16 +21,17 @@ const b64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)))
   .replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 const standardB64 = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes)));
 const sha256 = async value => b64(await crypto.subtle.digest("SHA-256", enc.encode(value)));
+const PBKDF2_ITERATIONS = 100000;
 const makeHash = async (password, salt) => {
   const key = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveBits"]);
   const bits = await crypto.subtle.deriveBits(
-    { name: "PBKDF2", salt: enc.encode(salt), iterations: 210000, hash: "SHA-256" }, key, 256
+    { name: "PBKDF2", salt: enc.encode(salt), iterations: PBKDF2_ITERATIONS, hash: "SHA-256" }, key, 256
   );
-  return `pbkdf2$210000$${salt}$${b64(bits)}`;
+  return `pbkdf2${PBKDF2_ITERATIONS}${salt}${b64(bits)}`;
 };
 const checkHash = async (password, stored) => {
-  const [scheme, rounds, salt] = String(stored || "").split("$");
-  if (scheme !== "pbkdf2" || rounds !== "210000" || !salt) return false;
+  const [scheme, rounds, salt, digest] = String(stored || "").split("$");
+  if (scheme !== "pbkdf2" || rounds !== String(PBKDF2_ITERATIONS) || !salt || !digest) return false;
   return (await makeHash(password, salt)) === stored;
 };
 const cookieToken = request => {
