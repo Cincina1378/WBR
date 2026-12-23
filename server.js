@@ -189,7 +189,7 @@ export default {
         if (!/^[a-zA-Z0-9_]{3,24}$/.test(username) || username.toLowerCase() === "wbr") return error("Kullanıcı adı geçersiz veya rezerve edilmiş.");
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error("E-posta adresi geçersiz.");
         if (password.length < 10 || password.length > 128) return error("Şifre 10-128 karakter olmalı.");
-        if (!await limited(db, "register:" + email, 5, 180)) return error("Çok fazla kayıt kodu isteği. Daha sonra tekrar dene.", 429);
+        if (!await limited(db, "register:" + email, 5, 180)) return error("Çok fazla kayıt kodu isteği. 3 dakika sonra tekrar dene.", 429);
         const exists = await db.prepare("SELECT id FROM users WHERE email=? COLLATE NOCASE OR username=? COLLATE NOCASE LIMIT 1").bind(email, username).first();
         if (exists) return error("Bu kullanıcı adı veya e-posta zaten kayıtlı.", 409);
         const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
@@ -265,7 +265,7 @@ export default {
         const code = String(body.code || "").trim();
         if (!/^\d{6}$/.test(code)) return error("Altı haneli kodu gir.");
         if (!await limited(db, "admin-code-verify", 8, 180))
-          return error("Çok fazla doğrulama denemesi. Daha sonra tekrar dene.", 429);
+          return error("Çok fazla doğrulama denemesi. 3 dakika sonra tekrar dene.", 429);
         const row = await db.prepare(
           "SELECT code_hash,expires_at,attempts FROM admin_login_codes WHERE id=1"
         ).first();
