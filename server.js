@@ -434,6 +434,30 @@ export default {
         return json({ok:true,tickets:rows.results||[]});
       }
 
+      if (url.pathname === "/api/admin/support/reply" && request.method === "POST") {
+        const admin=await getUser(request,db);
+        if(admin?.role!=="admin") return error("Yönetici yetkisi gerekli.",403);
+        const body=await request.json();
+        const ticketId=String(body.id||"").trim();
+        const message=String(body.message||"").trim().slice(0,5000);
+        if(message.length<3) return error("Yanıt en az 3 karakter olmalı.");
+        const ticket=await db.prepare("SELECT id,email,username,subject FROM support_tickets WHERE id=?").bind(ticketId).first();
+        if(!ticket) return error("Destek talebi bulunamadı.",404);
+        if(!ticket.email) return error("Bu talepte yanıt e-postası bulunmuyor.",400);
+        await db.prepare("CREATE TABLE IF NOT EXISTS support_ticket_replies (id TEXT PRIMARY KEY, ticket_id TEXT NOT NULL, admin_id TEXT NOT NULL, message TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+        const replyId=id();
+        await db.prepare("INSERT INTO support_ticket_replies(id,ticket_id,admin_id,message) VALUES(?,?,?,?)").bind(replyId,ticketId,admin.id,message).run();
+        const esc=v=>String(v||"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+        const safeMessage=esc(message).replace(/\n/g,"<br>");
+        try {
+          await sendWbrMail(env,{to:ticket.email,subject:"WBR destek yanıtı: "+String(ticket.subject||"Destek talebi"),text:"Merhaba "+(ticket.username||"")+"\n\nDestek talebine WBR ekibi yanıt verdi:\n\n"+message+"\n\nTalep numarası: "+ticketId,html:"<div style='font-family:Arial;background:#080808;color:#fff;padding:28px'><h2>WBR Destek Merkezi</h2><p>Merhaba "+esc(ticket.username||"WBR kullanıcısı")+",</p><p><b>"+esc(ticket.subject)+"</b> başlıklı destek talebine yanıt verildi:</p><div style='padding:16px;background:#171717;border-radius:10px;line-height:1.6'>"+safeMessage+"</div><p style='color:#aaa'>Talep numarası: "+ticketId+"</p></div>"});
+        } catch(mailError) {
+          return error("Yanıt kaydedildi ancak e-posta gönderilemedi: "+String(mailError.message||mailError).slice(0,180),502);
+        }
+        await db.prepare("UPDATE support_tickets SET status='in_progress',updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(ticketId).run();
+        return json({ok:true,message:"Yanıt e-posta ile gönderildi."});
+      }
+
       if (url.pathname === "/api/admin/support/status" && request.method === "POST") {
         const admin=await getUser(request,db);if(admin?.role!=="admin")return error("Yönetici yetkisi gerekli.",403);
         const body=await request.json();const status=String(body.status||"");
