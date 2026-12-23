@@ -39,7 +39,8 @@ const sessionCookie = token =>
 const id = () => crypto.randomUUID();
 
 async function getUser(request, db) {
-  const token = cookieToken(request);
+  const auth = request.headers.get("Authorization") || "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7) : cookieToken(request);
   if (!token) return null;
   return db.prepare(`
     SELECT u.id, u.username, u.email, u.role
@@ -93,9 +94,9 @@ export default {
         }
         const token = await createSession(db, userId);
         return json({
-          ok: true, user: { id: userId, username, email, role: "user" },
+          ok: true, token, user: { id: userId, username, email, role: "user" },
           notice: "E-posta doğrulama servisi henüz bağlanmadı."
-        }, 201, { "Set-Cookie": sessionCookie(token) });
+        }, 201);
       }
 
       if (url.pathname === "/api/login" && request.method === "POST") {
@@ -112,9 +113,9 @@ export default {
           return error("Giriş bilgileri hatalı.", 401);
         const token = await createSession(db, user.id);
         return json({
-          ok: true,
+          ok: true, token,
           user: { id: user.id, username: user.username, email: user.email, role: user.role }
-        }, 200, { "Set-Cookie": sessionCookie(token) });
+        }, 200);
       }
 
       if (url.pathname === "/api/me" && request.method === "GET") {
@@ -123,9 +124,10 @@ export default {
       }
 
       if (url.pathname === "/api/logout" && request.method === "POST") {
-        const token = cookieToken(request);
+        const auth = request.headers.get("Authorization") || "";
+        const token = auth.startsWith("Bearer ") ? auth.slice(7) : cookieToken(request);
         if (token) await db.prepare("DELETE FROM sessions WHERE token_hash=?").bind(await sha256(token)).run();
-        return json({ ok: true }, 200, { "Set-Cookie": sessionCookie("", 0) });
+        return json({ ok: true });
       }
 
       if (url.pathname === "/api/admin/setup" && request.method === "POST") {
@@ -148,8 +150,7 @@ export default {
           "ON CONFLICT(id) DO UPDATE SET completed=1,password_hash=excluded.password_hash,updated_at=CURRENT_TIMESTAMP"
         ).bind(passwordHash).run();
         const token = await createSession(db, userId);
-        return json({ ok: true, message: "WBR yönetici hesabı oluşturuldu." }, 201,
-          { "Set-Cookie": sessionCookie(token) });
+        return json({ ok: true, token, message: "WBR yönetici hesabı oluşturuldu." }, 201);
       }
 
       if (url.pathname === "/api/posts" && request.method === "GET") {
