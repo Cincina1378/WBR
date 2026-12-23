@@ -224,7 +224,7 @@ export default {
       }
 
       if (url.pathname === "/api/admin/request-code" && request.method === "POST") {
-        const configuredRecipient = "tfyebligiedittvshorts@gmail.com";
+        const configuredRecipient = "tfyebirligiedittvshorts@gmail.com";
         if (!configuredRecipient || !env.GMAIL_USER || !env.GMAIL_APP_PASSWORD)
           return error("Yönetici e-posta sistemi yapılandırılmamış.", 503);
         if (!await limited(db, "admin-email-code", 4, 900))
