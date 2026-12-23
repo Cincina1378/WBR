@@ -177,7 +177,7 @@ export default {
         const email = String(body.email || "").trim().toLowerCase();
         const password = String(body.password || "");
         if (!/^[a-zA-Z0-9_]{3,24}$/.test(username) || username.toLowerCase() === "wbr") return error("Kullanıcı adı geçersiz veya rezerve edilmiş.");
-        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return error("E-posta adresi geçersiz.");
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error("E-posta adresi geçersiz.");
         if (password.length < 10 || password.length > 128) return error("Şifre 10-128 karakter olmalı.");
         if (!await limited(db, "register:" + email, 5, 900)) return error("Çok fazla kayıt kodu isteği. Daha sonra tekrar dene.", 429);
         const exists = await db.prepare("SELECT id FROM users WHERE email=? COLLATE NOCASE OR username=? COLLATE NOCASE LIMIT 1").bind(email, username).first();
@@ -190,7 +190,7 @@ export default {
         await db.prepare("INSERT INTO pending_registrations(email,username,password_hash,code_hash,expires_at,attempts,created_at) VALUES(?,?,?,?,?,0,?) ON CONFLICT(email) DO UPDATE SET username=excluded.username,password_hash=excluded.password_hash,code_hash=excluded.code_hash,expires_at=excluded.expires_at,attempts=0,created_at=excluded.created_at")
           .bind(email, username, passwordHash, codeHash, expiresAt, Math.floor(Date.now()/1000)).run();
         try {
-          await sendWbrMail(env, {to:email,subject:"WBR hesap doğrulama kodun",text:"WBR hesabını oluşturmak için doğrulama kodun: "+code+"\\n\\nKod 5 dakika geçerlidir. Bu isteği sen yapmadıysan e-postayı yok say.",html:"<div style='font-family:Arial;background:#080808;color:#fff;padding:28px'><h2>WBR Hesap Doğrulama</h2><p>Hesabını oluşturmak için bu kodu gir:</p><strong style='font-size:32px;letter-spacing:8px'>"+code+"</strong><p>Kod 5 dakika geçerlidir.</p></div>"});
+          await sendWbrMail(env, {to:email,subject:"WBR hesap doğrulama kodun",text:"WBR hesabını oluşturmak için doğrulama kodun: "+code+"\n\nKod 5 dakika geçerlidir. Bu isteği sen yapmadıysan e-postayı yok say.",html:"<div style='font-family:Arial;background:#080808;color:#fff;padding:28px'><h2>WBR Hesap Doğrulama</h2><p>Hesabını oluşturmak için bu kodu gir:</p><strong style='font-size:32px;letter-spacing:8px'>"+code+"</strong><p>Kod 5 dakika geçerlidir.</p></div>"});
         } catch (mailError) {
           await db.prepare("DELETE FROM pending_registrations WHERE email=?").bind(email).run();
           throw mailError;
@@ -202,7 +202,7 @@ export default {
         const body = await request.json();
         const email = String(body.email || "").trim().toLowerCase();
         const code = String(body.code || "").trim();
-        if (!/^\\d{6}$/.test(code)) return error("Altı haneli doğrulama kodunu gir.");
+        if (!/^\d{6}$/.test(code)) return error("Altı haneli doğrulama kodunu gir.");
         const row = await db.prepare("SELECT * FROM pending_registrations WHERE email=?").bind(email).first();
         if (!row || row.expires_at < Math.floor(Date.now()/1000) || row.attempts >= 5) {
           await db.prepare("DELETE FROM pending_registrations WHERE email=?").bind(email).run();
@@ -295,7 +295,7 @@ export default {
         const body = await request.json();
         const email = String(body.email || "").trim().toLowerCase();
         const password = String(body.password || "");
-        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || !password) return error("E-posta ve şifre gerekli.");
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password) return error("E-posta ve şifre gerekli.");
         if (!await limited(db, "login:" + email, 6, 900)) return error("Çok fazla giriş denemesi. 15 dakika sonra tekrar dene.",429);
         const user = await db.prepare("SELECT * FROM users WHERE email=? COLLATE NOCASE LIMIT 1").bind(email).first();
         if (!user || user.role === "admin" || !user.email_verified || !await checkHash(password,user.password_hash)) return error("E-posta veya şifre hatalı.",401);
@@ -305,7 +305,7 @@ export default {
         await db.prepare("INSERT INTO email_login_codes(email,user_id,code_hash,expires_at,attempts,created_at) VALUES(?,?,?,?,0,?) ON CONFLICT(email) DO UPDATE SET user_id=excluded.user_id,code_hash=excluded.code_hash,expires_at=excluded.expires_at,attempts=0,created_at=excluded.created_at")
           .bind(email,user.id,codeHash,expiresAt,Math.floor(Date.now()/1000)).run();
         try {
-          await sendWbrMail(env,{to:email,subject:"WBR giriş doğrulama kodun",text:"WBR hesabına giriş kodun: "+code+"\\n\\nKod 5 dakika geçerlidir. Bu giriş sana ait değilse e-postayı yok say.",html:"<div style='font-family:Arial;background:#080808;color:#fff;padding:28px'><h2>WBR Giriş Doğrulaması</h2><p>Hesabına giriş yapmak için bu kodu gir:</p><strong style='font-size:32px;letter-spacing:8px'>"+code+"</strong><p>Kod 5 dakika geçerlidir.</p></div>"});
+          await sendWbrMail(env,{to:email,subject:"WBR giriş doğrulama kodun",text:"WBR hesabına giriş kodun: "+code+"\n\nKod 5 dakika geçerlidir. Bu giriş sana ait değilse e-postayı yok say.",html:"<div style='font-family:Arial;background:#080808;color:#fff;padding:28px'><h2>WBR Giriş Doğrulaması</h2><p>Hesabına giriş yapmak için bu kodu gir:</p><strong style='font-size:32px;letter-spacing:8px'>"+code+"</strong><p>Kod 5 dakika geçerlidir.</p></div>"});
         } catch(mailError) { await db.prepare("DELETE FROM email_login_codes WHERE email=?").bind(email).run(); throw mailError; }
         return json({ok:true,expiresIn:300,message:"Giriş doğrulama kodu e-posta adresine gönderildi."});
       }
@@ -314,7 +314,7 @@ export default {
         const body = await request.json();
         const email = String(body.email || "").trim().toLowerCase();
         const code = String(body.code || "").trim();
-        if (!/^\\d{6}$/.test(code)) return error("Altı haneli doğrulama kodunu gir.");
+        if (!/^\d{6}$/.test(code)) return error("Altı haneli doğrulama kodunu gir.");
         const row = await db.prepare("SELECT * FROM email_login_codes WHERE email=?").bind(email).first();
         if (!row || row.expires_at < Math.floor(Date.now()/1000) || row.attempts >= 5) {
           await db.prepare("DELETE FROM email_login_codes WHERE email=?").bind(email).run();
@@ -447,7 +447,7 @@ export default {
         const list=recipients.results||[];
         if(!list.length)return error("Duyuru gönderilecek doğrulanmış kullanıcı e-postası bulunamadı.",404);
         let sent=0,failed=0;
-        for(const row of list){try{await sendWbrMail(env,{to:row.email,subject:"WBR Duyuru: "+title,text:message,html:"<div style='font-family:Arial;background:#080808;color:#fff;padding:28px'><h2>WBR Duyurusu</h2><h3>"+title.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))+"</h3><p>"+message.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\\n/g,"<br>")+"</p></div>"});sent++;}catch{failed++;}}
+        for(const row of list){try{await sendWbrMail(env,{to:row.email,subject:"WBR Duyuru: "+title,text:message,html:"<div style='font-family:Arial;background:#080808;color:#fff;padding:28px'><h2>WBR Duyurusu</h2><h3>"+title.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))+"</h3><p>"+message.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\n/g,"<br>")+"</p></div>"});sent++;}catch{failed++;}}
         const postId=id();
         await db.prepare("INSERT INTO posts(id,type,title,body,status,created_by) VALUES(?,'promo',?,?,'published',?)").bind(postId,title,message,admin.id).run();
         return json({ok:true,sent,failed,total:list.length,message:"Duyuru işlemi tamamlandı."});
