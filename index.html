@@ -81,18 +81,13 @@ function openModal(type){
   body.innerHTML='<div class="field"><label>Kullanıcı adı</label><input id="regUser" autocomplete="username" placeholder="Kullanıcı adı"></div><div class="field"><label>E-posta</label><input id="regEmail" type="email" autocomplete="email" placeholder="E-posta adresi"></div><div class="field"><label>Şifre</label><input id="regPass" type="password" autocomplete="new-password" placeholder="En az 10 karakter"></div><div class="field"><label>Şifre (tekrar)</label><input id="regPass2" type="password" autocomplete="new-password" placeholder="Şifreyi tekrar yaz"></div><button class="btn primary" style="width:100%" onclick="registerUser()">Hesap oluştur</button><p class="note" id="authStatus"></p><p class="note">İnsan doğrulaması kullanılmaz. E-posta doğrulaması henüz etkin değil.</p>';
  } else {
   title.textContent='WBR hesabına giriş';
-  body.innerHTML='<div class="field"><label>Kullanıcı adı</label><input id="loginUser" autocomplete="username" placeholder="Kullanıcı adın" oninput="adminLoginMode()"></div><div class="field" id="loginEmailWrap"><label>E-posta</label><input id="loginEmail" type="email" autocomplete="email" placeholder="E-posta adresin" required></div><div class="field" id="loginPassWrap"><label>Şifre</label><input id="loginPass" type="password" autocomplete="current-password" placeholder="Şifren"></div><button id="loginButton" class="btn primary" style="width:100%" onclick="loginUser()">Giriş Yap</button><div class="field" id="adminCodeWrap" style="display:none"><label>6 haneli WBR giriş kodu</label><input id="adminCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" oninput="adminCodeChanged()"></div><button id="adminContinueButton" class="btn primary" style="width:100%;display:none" onclick="verifyAdminCode()">Devam Et</button><p class="note" id="authStatus"></p>';
+  body.innerHTML='<div class="field"><label>Kullanıcı adı</label><input id="loginUser" autocomplete="username" placeholder="Kullanıcı adın" oninput="adminLoginMode()"></div><div class="field" id="loginEmailWrap"><label>E-posta</label><input id="loginEmail" type="email" autocomplete="email" placeholder="E-posta adresin" required></div><div class="field" id="loginPassWrap"><label>Şifre</label><input id="loginPass" type="password" autocomplete="current-password" placeholder="Şifren"></div><button id="loginButton" class="btn primary" style="width:100%" onclick="loginUser()">Giriş Yap</button><div class="field" id="adminCodeWrap" style="display:none"><label>6 haneli WBR giriş kodu</label><input id="adminCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" oninput="adminCodeChanged()"></div><button id="adminContinueButton" class="btn primary" style="width:100%;display:none" onclick="verifyAdminCode()">Devam Et</button><p class="note" id="authStatus"></p><p class="note" id="adminCodeTimer" aria-live="polite"></p>';
  }
  bg.classList.add('show');
 }
-let adminCodeRequested=false,adminCodeVerifying=false;
+let adminCodeRequested=false,adminCodeVerifying=false,adminCodeTimer=null,adminCodeDeadline=0;
 function adminLoginMode(){
  const u=document.getElementById('loginUser');if(!u)return;
- if(u.value.trim().toUpperCase()==='WBRS'){
-  closeModal();document.body.classList.remove('locked');
-  const gate=document.getElementById('authGate');if(gate)gate.style.display='none';
-  go('home');toast('WBR sitesi açıldı.');return;
- }
  const isAdmin=u.value.trim().toUpperCase()==='WBR';
  const email=document.getElementById('loginEmailWrap'),pass=document.getElementById('loginPassWrap'),button=document.getElementById('loginButton'),code=document.getElementById('adminCodeWrap');
  if(email)email.style.display=isAdmin?'none':'grid';
@@ -104,7 +99,7 @@ function adminLoginMode(){
 }
 async function requestAdminCode(){
  const status=document.getElementById('authStatus');if(status)status.textContent='WBR giriş kodu gönderiliyor…';
- try{await api('/api/admin/request-code',{method:'POST',body:'{}'});const wrap=document.getElementById('adminCodeWrap');if(wrap)wrap.style.display='grid';if(status)status.textContent='Altı haneli kod WBR yönetici e-posta adresine gönderildi.';document.getElementById('adminCode')?.focus();}
+ try{const result=await api('/api/admin/request-code',{method:'POST',body:'{}'});const wrap=document.getElementById('adminCodeWrap');if(wrap)wrap.style.display='grid';if(status)status.textContent='Altı haneli kod WBR yönetici e-posta adresine gönderildi.';startAdminCodeCountdown(result.expiresIn||300);document.getElementById('adminCode')?.focus();}
  catch(e){adminCodeRequested=false;if(status)status.textContent=e.message;}
 }
 function adminCodeChanged(){
@@ -113,6 +108,21 @@ function adminCodeChanged(){
  input.value=input.value.replace(/[^0-9]/g,'').slice(0,6);
  button.style.display=input.value.length===6?'block':'none';
 }
+
+function startAdminCodeCountdown(seconds=300){
+ if(adminCodeTimer)clearInterval(adminCodeTimer);
+ adminCodeDeadline=Date.now()+seconds*1000;
+ const el=document.getElementById('adminCodeTimer');
+ const button=document.getElementById('adminContinueButton');
+ const tick=()=>{
+  const left=Math.max(0,Math.ceil((adminCodeDeadline-Date.now())/1000));
+  if(el)el.textContent=left>0?'Kodun geçerlilik süresi: '+String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0'):'Kodun süresi doldu. Yeni kod iste.';
+  if(left===0){clearInterval(adminCodeTimer);adminCodeTimer=null;if(button){button.disabled=true;button.style.display='none';}}
+ };
+ if(button)button.disabled=false;
+ tick();adminCodeTimer=setInterval(tick,1000);
+}
+
 async function verifyAdminCode(){
  const input=document.getElementById('adminCode');if(!input||input.value.length!==6||adminCodeVerifying)return;
  if(!/^[0-9]{6}$/.test(input.value))return;
@@ -123,6 +133,7 @@ async function verifyAdminCode(){
  try{
   const result=await api('/api/admin/verify-code',{method:'POST',body:JSON.stringify({code:input.value})});
   if(!result.token)throw new Error('Sunucu oturum anahtarı döndürmedi.');
+  if(adminCodeTimer){clearInterval(adminCodeTimer);adminCodeTimer=null;}
   sessionStorage.setItem('wbr_token',result.token);
   closeModal();document.body.classList.remove('locked');document.getElementById('authGate').style.display='none';
   toast('WBR yönetici girişi başarılı.');go('admin');
