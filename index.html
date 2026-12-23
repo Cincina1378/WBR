@@ -33,6 +33,20 @@ body.locked .auth-gate{display:flex}
 .core{background:#fff;color:#000;box-shadow:none}
 .orb:before,.orb:after{border-color:#444}
 .ico{background:#171717;color:#fff}
+
+/* WBR yönetici halka menüsü */
+#wbrOrb{position:fixed;right:22px;bottom:24px;width:76px;height:76px;border:1px solid #777;border-radius:50%;background:radial-gradient(circle at 35% 28%,#303030,#050505 70%);color:#fff;z-index:80;display:none;place-items:center;box-shadow:0 8px 35px #000b;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab}
+#wbrOrb:active{cursor:grabbing}
+#wbrOrb .orb-core{width:56px;height:56px;border:1px solid #aaa;border-radius:50%;display:grid;place-items:center;font-weight:900;letter-spacing:2px;font-size:14px;background:#080808}
+#wbrOrbMenu{position:fixed;width:230px;height:230px;display:none;z-index:79;border:1px solid #777;border-radius:50%;background:radial-gradient(circle,#111 0 37%,#050505 38% 68%,#777 69% 70%,#080808 71%);box-shadow:0 12px 55px #000d;pointer-events:none}
+#wbrOrbMenu.open{display:block;pointer-events:auto}
+#wbrOrbMenu button{position:absolute;min-width:74px;padding:8px 7px;border:1px solid #555;border-radius:20px;background:#111;color:#fff;font-size:12px;font-weight:700}
+#wbrOrbMenu button:hover{background:#fff;color:#000}
+#wbrOrbMenu .orb-home{left:50%;top:12px;transform:translateX(-50%)}
+#wbrOrbMenu .orb-projects{right:5px;top:50%;transform:translateY(-50%)}
+#wbrOrbMenu .orb-news{left:50%;bottom:12px;transform:translateX(-50%)}
+#wbrOrbMenu .orb-panel{left:5px;top:50%;transform:translateY(-50%)}
+@media(max-width:520px){#wbrOrb{width:68px;height:68px;right:15px;bottom:18px}#wbrOrb .orb-core{width:50px;height:50px}#wbrOrbMenu{width:210px;height:210px}}
 </style>
 </head>
 <body>
@@ -62,6 +76,7 @@ body.locked .auth-gate{display:flex}
 </main>
 <footer class="footer"><div class="wrap row"><div><strong style="color:#fff;letter-spacing:.15em">WBR.</strong><div>Teknoloji ve dijital projeler.</div></div><div>© <span id="year"></span> WBR · <a href="#" onclick="go('security');return false" style="color:inherit">Gizlilik ve güvenlik</a></div></div></footer>
 <div class="modal-bg" id="modalbg" onclick="if(event.target===this)closeModal()"><div class="modal"><div class="row"><h3 id="modaltitle">WBR hesabı</h3><button class="quiet" onclick="closeModal()">✕</button></div><div id="modalbody"></div></div></div><div class="toast" id="toast"></div>
+<div id="wbrOrb" aria-label="WBR yönetici menüsü"><div class="orb-core">WBR</div></div><div id="wbrOrbMenu" aria-label="Yönetici kısayolları"><button class="orb-home" data-go="home">Ana Sayfa</button><button class="orb-projects" data-go="apps">Projeler</button><button class="orb-news" data-go="news">Duyurular</button><button class="orb-panel" data-go="admin">Yönetim</button></div>
 <div id="authGate" class="auth-gate">
   <div class="auth-card">
     <div class="auth-brand">WBR<span>.</span></div>
@@ -136,24 +151,51 @@ async function verifyAdminCode(){
   if(adminCodeTimer){clearInterval(adminCodeTimer);adminCodeTimer=null;}
   sessionStorage.setItem('wbr_token',result.token);
   closeModal();document.body.classList.remove('locked');document.getElementById('authGate').style.display='none';
-  toast('WBR yönetici girişi başarılı.');go('admin');
+  toast('WBR yönetici girişi başarılı.');showWbrOrb(true);go('admin');
  }catch(e){
   if(status)status.textContent=e.message;
   input.value='';adminCodeVerifying=false;
   if(button){button.disabled=false;button.textContent='Devam Et';button.style.display='none'}
  }
 }
+
+let wbrOrbAdmin=false,wbrOrbDragging=false,wbrOrbMoved=false,wbrOrbStartX=0,wbrOrbStartY=0,wbrOrbOffsetX=0,wbrOrbOffsetY=0;
+function showWbrOrb(show){
+ const orb=document.getElementById('wbrOrb'),menu=document.getElementById('wbrOrbMenu');
+ if(!orb||!menu)return;
+ wbrOrbAdmin=!!show;orb.style.display=show?'grid':'none';
+ if(!show)menu.classList.remove('open');
+}
+function placeWbrOrbMenu(){
+ const orb=document.getElementById('wbrOrb'),menu=document.getElementById('wbrOrbMenu');
+ if(!orb||!menu)return;
+ const r=orb.getBoundingClientRect(),size=menu.offsetWidth||230;
+ let x=r.left+r.width/2-size/2,y=r.top+r.height/2-size/2;
+ x=Math.max(8,Math.min(innerWidth-size-8,x));y=Math.max(8,Math.min(innerHeight-size-8,y));
+ menu.style.left=x+'px';menu.style.top=y+'px';
+}
+(function setupWbrOrb(){
+ const orb=document.getElementById('wbrOrb'),menu=document.getElementById('wbrOrbMenu');if(!orb||!menu)return;
+ orb.addEventListener('pointerdown',e=>{if(!wbrOrbAdmin)return;wbrOrbDragging=true;wbrOrbMoved=false;wbrOrbStartX=e.clientX;wbrOrbStartY=e.clientY;const r=orb.getBoundingClientRect();wbrOrbOffsetX=e.clientX-r.left;wbrOrbOffsetY=e.clientY-r.top;orb.setPointerCapture(e.pointerId)});
+ orb.addEventListener('pointermove',e=>{if(!wbrOrbDragging)return;const dx=e.clientX-wbrOrbStartX,dy=e.clientY-wbrOrbStartY;if(Math.abs(dx)+Math.abs(dy)>7)wbrOrbMoved=true;if(!wbrOrbMoved)return;const x=Math.max(4,Math.min(innerWidth-orb.offsetWidth-4,e.clientX-wbrOrbOffsetX));const y=Math.max(4,Math.min(innerHeight-orb.offsetHeight-4,e.clientY-wbrOrbOffsetY));orb.style.left=x+'px';orb.style.top=y+'px';orb.style.right='auto';orb.style.bottom='auto';if(menu.classList.contains('open'))placeWbrOrbMenu()});
+ orb.addEventListener('pointerup',()=>{if(!wbrOrbDragging)return;wbrOrbDragging=false;if(!wbrOrbMoved){menu.classList.toggle('open');if(menu.classList.contains('open'))placeWbrOrbMenu()}});
+ orb.addEventListener('pointercancel',()=>{wbrOrbDragging=false});
+ menu.querySelectorAll('button[data-go]').forEach(b=>b.addEventListener('click',()=>{menu.classList.remove('open');go(b.dataset.go)}));
+ document.addEventListener('pointerdown',e=>{if(menu.classList.contains('open')&&!menu.contains(e.target)&&!orb.contains(e.target))menu.classList.remove('open')});
+ window.addEventListener('resize',()=>{if(menu.classList.contains('open'))placeWbrOrbMenu()});
+})();
+
 function closeModal(){document.getElementById('modalbg').classList.remove('show')}
 let toastTimer;function toast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),3200)}
 async function api(path,options={}){const token=sessionStorage.getItem('wbr_token');const headers={'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(options.headers||{})};const res=await fetch(API_BASE+path,{...options,credentials:'omit',headers});const data=await res.json().catch(()=>({ok:false,error:'Sunucu yanıtı okunamadı.'}));if(!res.ok||!data.ok)throw new Error(data.error||'İşlem başarısız.');return data}
 async function registerUser(){const status=document.getElementById('authStatus');try{const username=document.getElementById('regUser').value,email=document.getElementById('regEmail').value,password=document.getElementById('regPass').value;if(password!==document.getElementById('regPass2').value)throw new Error('Şifreler eşleşmiyor.');const result=await api('/api/register',{method:'POST',body:JSON.stringify({username,email,password})});if(result.token)sessionStorage.setItem('wbr_token',result.token);status.textContent='Hesabın oluşturuldu.';document.body.classList.remove('locked');document.getElementById('authGate').style.display='none';toast('Kayıt başarılı.');go('account')}catch(e){status.textContent=e.message}}
 async function loginUser(){const status=document.getElementById('authStatus');try{const username=document.getElementById('loginUser').value.trim(),email=document.getElementById('loginEmail')?.value.trim(),password=document.getElementById('loginPass').value;if(!username)throw new Error('Kullanıcı adını yaz.');if(username.toUpperCase()==='WBR')throw new Error('WBR yönetici girişi için e-posta kodunu kullan.');if(!email)throw new Error('E-posta adresi zorunludur.');if(!email.includes('@')||!email.slice(email.indexOf('@')+1).includes('.'))throw new Error('Geçerli bir e-posta adresi yaz.');if(!password)throw new Error('Şifre zorunludur.');const result=await api('/api/login',{method:'POST',body:JSON.stringify({username:email,password})});if(result.token)sessionStorage.setItem('wbr_token',result.token);closeModal();document.body.classList.remove('locked');document.getElementById('authGate').style.display='none';toast('Giriş başarılı.');const me=await api('/api/me');if(me.user.role==='admin')go('admin');else go('account')}catch(e){status.textContent=e.message}}
-async function checkAdmin(){try{const me=await api('/api/me');if(me.user.role!=='admin'){toast('Bu alan yalnızca WBR yöneticisine açıktır.');go('home');return}document.querySelector('#admin .sub').textContent='Yönetici oturumu açık: '+me.user.username}catch{toast('Yönetici girişi gerekli.');openModal('login');go('home')}}
+async function checkAdmin(){try{const me=await api('/api/me');if(me.user.role!=='admin'){toast('Bu alan yalnızca WBR yöneticisine açıktır.');go('home');return}document.querySelector('#admin .sub').textContent='Yönetici oturumu açık: '+me.user.username;showWbrOrb(true)}catch{toast('Yönetici girişi gerekli.');openModal('login');go('home')}}
 async function publishPost(){const status=document.getElementById('adminPostStatus');try{const type=document.getElementById('postType').value;if(type==='video'||type==='photo')throw new Error('Video ve fotoğraf yükleme için R2 deposu henüz etkinleştirilmedi.');const body={type,title:document.getElementById('postTitle').value,body:document.getElementById('postBody').value};if(type==='poll')body.options=document.getElementById('pollOptions').value.split('\n').map(x=>x.trim()).filter(Boolean);await api('/api/admin/posts',{method:'POST',body:JSON.stringify(body)});status.textContent='İçerik yayınlandı.';toast('WBR içeriği yayınlandı.')}catch(e){status.textContent=e.message}}
 async function loadPosts(){const el=document.getElementById('publicPosts');if(!el)return;try{const data=await api('/api/posts');if(!data.posts.length){el.innerHTML='<div class="empty">Henüz yayınlanmış WBR içeriği yok.</div>';return}el.innerHTML=data.posts.map(p=>'<article class="card"><span class="pill">'+String(p.type).toUpperCase()+'</span><h3>'+escapeHTML(p.title||'WBR paylaşımı')+'</h3><p>'+escapeHTML(p.body||'')+'</p><small class="note">'+escapeHTML(p.created_at||'')+'</small></article>').join('')}catch(e){el.innerHTML='<div class="empty">WBR duyuruları şu anda yüklenemiyor.</div>'}}
 function escapeHTML(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 document.getElementById('postType')?.addEventListener('change',()=>{const t=document.getElementById('postType').value;document.getElementById('pollFields').style.display=t==='poll'?'block':'none';document.getElementById('mediaFields').style.display=(t==='video'||t==='photo')?'block':'none'});
 document.getElementById('year').textContent=new Date().getFullYear();
 document.body.classList.add('locked');
-(async()=>{const token=sessionStorage.getItem('wbr_token');if(!token)return;try{const me=await api('/api/me');document.body.classList.remove('locked');document.getElementById('authGate').style.display='none';if(me.user.role==='admin')go('admin');else go('account')}catch{sessionStorage.removeItem('wbr_token')}})();
+(async()=>{const token=sessionStorage.getItem('wbr_token');if(!token)return;try{const me=await api('/api/me');document.body.classList.remove('locked');document.getElementById('authGate').style.display='none';if(me.user.role==='admin')go('admin');else {showWbrOrb(false);go('account')}}catch{sessionStorage.removeItem('wbr_token');showWbrOrb(false)}})();
 </script></body></html>
