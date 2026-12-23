@@ -413,9 +413,12 @@ export default {
         const subject = String(body.subject||"Destek talebi").trim().slice(0,160);
         const message = String(body.message||"").trim().slice(0,5000);
         if (message.length < 10) return error("Lütfen en az 10 karakterlik bir açıklama yaz.");
+        const contactEmail = String(user.email || body.email || (user.role === "admin" ? env.WBR_ADMIN_EMAIL : "") || "").trim().toLowerCase();
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(contactEmail))
+          return error("Destek yanıtı için geçerli bir e-posta adresi gerekli.");
         const ticketId=id();
         await db.prepare("INSERT INTO support_tickets(id,user_id,email,username,topic,subject,message) VALUES(?,?,?,?,?,?,?)")
-          .bind(ticketId,user.id,user.email,user.username,topic,subject,message).run();
+          .bind(ticketId,user.id,contactEmail,user.username,topic,subject,message).run();
         return json({ok:true,id:ticketId,message:"Destek talebin oluşturuldu."},201);
       }
 
