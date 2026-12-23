@@ -204,10 +204,6 @@ export default {
           return error("Yönetici e-posta sistemi yapılandırılmamış.", 503);
         if (!await limited(db, "admin-email-code", 4, 900))
           return error("Çok fazla kod isteği. 15 dakika sonra tekrar dene.", 429);
-        const admin = await db.prepare(
-          "SELECT id FROM users WHERE username='WBR' COLLATE NOCASE AND role='admin' LIMIT 1"
-        ).first();
-        if (!admin) return error("WBR yönetici hesabı henüz kurulmamış.", 404);
         const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
         const expiresAt = Math.floor(Date.now() / 1000) + 600;
         const codeHash = await sha256(code + ":" + env.GMAIL_APP_PASSWORD);
@@ -248,10 +244,24 @@ export default {
           return error("Kod hatalı.", 401);
         }
         await db.prepare("DELETE FROM admin_login_codes WHERE id=1").run();
-        const admin = await db.prepare(
+        let admin = await db.prepare(
           "SELECT id,username,email,role FROM users WHERE username='WBR' COLLATE NOCASE AND role='admin' LIMIT 1"
         ).first();
-        if (!admin) return error("Yönetici hesabı bulunamadı.", 404);
+        if (!admin) {
+          // First successful mailbox verification securely bootstraps the reserved WBR admin account.
+          const adminId = id();
+          const randomPassword = b64(crypto.getRandomValues(new Uint8Array(32)));
+          const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+          const passwordHash = await makeHash(randomPassword, salt);
+          await db.prepare(
+            "INSERT INTO users(id,username,email,password_hash,role,email_verified) VALUES(?,'WBR',NULL,?,'admin',1)"
+          ).bind(adminId, passwordHash).run();
+          await db.prepare(
+            "INSERT INTO admin_setup(id,completed,password_hash,updated_at) VALUES(1,1,?,CURRENT_TIMESTAMP) " +
+            "ON CONFLICT(id) DO UPDATE SET completed=1,password_hash=excluded.password_hash,updated_at=CURRENT_TIMESTAMP"
+          ).bind(passwordHash).run();
+          admin = { id: adminId, username: "WBR", email: null, role: "admin" };
+        }
         const token = await createSession(db, admin.id);
         return json({ ok: true, token, user: admin, message: "WBR yönetici girişi başarılı." });
       }
