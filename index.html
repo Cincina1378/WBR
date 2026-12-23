@@ -93,7 +93,7 @@ function openModal(type){
   body.innerHTML='<div class="field"><label>Kullanıcı adı</label><input id="regUser" autocomplete="username" placeholder="Kullanıcı adı"></div><div class="field"><label>E-posta</label><input id="regEmail" type="email" autocomplete="email" placeholder="Kendi e-posta adresin"></div><div class="field"><label>Şifre</label><input id="regPass" type="password" autocomplete="new-password" placeholder="En az 10 karakter"></div><div class="field"><label>Şifre (tekrar)</label><input id="regPass2" type="password" autocomplete="new-password" placeholder="Şifreyi tekrar yaz"></div><button id="registerCodeButton" class="btn primary" style="width:100%" onclick="registerUser()">E-posta kodu gönder</button><div class="field" id="registerCodeWrap" style="display:none"><label>E-posta doğrulama kodu</label><input id="registerCode" inputmode="numeric" maxlength="6" autocomplete="one-time-code" placeholder="6 haneli kod"></div><button id="registerVerifyButton" class="btn primary" style="display:none;width:100%" onclick="verifyRegistrationCode()">Kodu doğrula ve hesabı oluştur</button><p class="note" id="authStatus"></p><p class="note" id="registerTimer"></p>';
  } else {
   title.textContent='WBR hesabına giriş';
-  body.innerHTML='<div class="field"><label>E-posta adresi (yönetici için WBR)</label><input id="loginUser" autocomplete="username" inputmode="email" placeholder="ornek@eposta.com veya WBR" oninput="adminLoginMode()"></div><div class="field" id="loginEmailWrap" style="display:none"><label>E-posta</label><input id="loginEmail" type="email" autocomplete="email" placeholder="E-posta adresin"></div><div class="field" id="loginPassWrap"><label>Şifre</label><input id="loginPass" type="password" autocomplete="current-password" placeholder="Şifren"></div><button id="loginButton" class="btn primary" style="width:100%" onclick="loginUser()">Giriş kodu gönder</button><div class="field" id="loginCodeWrap" style="display:none"><label>E-posta doğrulama kodu</label><input id="loginCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 haneli kod"></div><button id="loginVerifyButton" class="btn primary" style="display:none;width:100%" onclick="verifyLoginCode()">Kodu doğrula ve giriş yap</button><div class="field" id="adminCodeWrap" style="display:none"><label>6 haneli WBR yönetici kodu</label><input id="adminCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" oninput="adminCodeChanged()"></div><button id="adminContinueButton" class="btn primary" style="width:100%;display:none" onclick="verifyAdminCode()">Devam Et</button><p class="note" id="authStatus"></p><p class="note" id="adminCodeTimer" aria-live="polite"></p>';
+  body.innerHTML='<div class="field"><label>E-posta veya kullanıcı adı</label><input id="loginUser" autocomplete="username" inputmode="email" placeholder="E-posta adresin veya WBR" oninput="adminLoginMode()"></div><div class="field" id="loginEmailWrap" style="display:none"><label>E-posta</label><input id="loginEmail" type="email" autocomplete="email" placeholder="E-posta adresin"></div><div class="field" id="loginPassWrap"><label>Şifre</label><input id="loginPass" type="password" autocomplete="current-password" placeholder="Şifren"></div><button id="loginButton" class="btn primary" style="width:100%" onclick="loginUser()">Giriş kodu gönder</button><div class="field" id="loginCodeWrap" style="display:none"><label>E-posta doğrulama kodu</label><input id="loginCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6 haneli kod"></div><button id="loginVerifyButton" class="btn primary" style="display:none;width:100%" onclick="verifyLoginCode()">Kodu doğrula ve giriş yap</button><div class="field" id="adminCodeWrap" style="display:none"><label>6 haneli WBR yönetici kodu</label><input id="adminCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="000000" oninput="adminCodeChanged()"></div><button id="adminContinueButton" class="btn primary" style="width:100%;display:none" onclick="verifyAdminCode()">Devam Et</button><p class="note" id="authStatus"></p><p class="note" id="adminCodeTimer" aria-live="polite"></p>';
  }
  bg.classList.add('show');
 }
@@ -279,6 +279,19 @@ function escapeHTML(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':
 document.getElementById('postType')?.addEventListener('change',()=>{const t=document.getElementById('postType').value;document.getElementById('pollFields').style.display=t==='poll'?'block':'none';document.getElementById('mediaFields').style.display=(t==='video'||t==='photo')?'block':'none'});
 document.getElementById('year').textContent=new Date().getFullYear();
 loadPulse();
-document.body.classList.add('locked');
-(async()=>{const token=sessionStorage.getItem('wbr_token');if(!token){updateAuthUI(null);return;}try{const me=await api('/api/me');document.body.classList.remove('locked');document.getElementById('authGate').style.display='none';updateAuthUI(me.user);go('home');}catch{sessionStorage.removeItem('wbr_token');updateAuthUI(null);}})();
+(async()=>{
+ const token=sessionStorage.getItem('wbr_token');
+ if(!token){document.body.classList.add('locked');updateAuthUI(null);return;}
+ try{
+  const me=await api('/api/me');
+  document.body.classList.remove('locked');
+  document.getElementById('authGate').style.display='none';
+  updateAuthUI(me.user);
+  go('home');
+ }catch{
+  sessionStorage.removeItem('wbr_token');
+  updateAuthUI(null);
+  document.body.classList.add('locked');
+ }
+})();
 </script></body></html>
