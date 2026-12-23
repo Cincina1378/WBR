@@ -298,7 +298,7 @@ export default {
         if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password) return error("E-posta ve şifre gerekli.");
         if (!await limited(db, "login:" + email, 6, 900)) return error("Çok fazla giriş denemesi. 15 dakika sonra tekrar dene.",429);
         const user = await db.prepare("SELECT * FROM users WHERE email=? COLLATE NOCASE LIMIT 1").bind(email).first();
-        if (!user || user.role === "admin" || !user.email_verified || !await checkHash(password,user.password_hash)) return error("E-posta veya şifre hatalı.",401);
+        if (!user || user.role === "admin" || !await checkHash(password,user.password_hash)) return error("E-posta veya şifre hatalı.",401);
         const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6,"0");
         const expiresAt = Math.floor(Date.now()/1000)+300;
         const codeHash = await sha256(code+":"+env.GMAIL_APP_PASSWORD);
@@ -325,6 +325,7 @@ export default {
           return error("Doğrulama kodu geçersiz.",401);
         }
         await db.prepare("DELETE FROM email_login_codes WHERE email=?").bind(email).run();
+        await db.prepare("UPDATE users SET email_verified=1 WHERE id=?").bind(row.user_id).run();
         const user = await db.prepare("SELECT id,username,email,role FROM users WHERE id=?").bind(row.user_id).first();
         if (!user) return error("Hesap bulunamadı.",404);
         const token = await createSession(db,user.id);
