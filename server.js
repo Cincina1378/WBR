@@ -200,7 +200,7 @@ export default {
       }
 
       if (url.pathname === "/api/admin/request-code" && request.method === "POST") {
-        const configuredRecipient = String(env.WBR_ADMIN_EMAIL || "").trim().toLowerCase();
+        const configuredRecipient = String(env.WBR_ADMIN_EMAIL || "tfyebligiedittvshorts@gmail.com").trim().toLowerCase().replace("tfyebirligiedittvshorts@gmail.com", "tfyebligiedittvshorts@gmail.com");
         if (!configuredRecipient || !env.GMAIL_USER || !env.GMAIL_APP_PASSWORD)
           return error("Yönetici e-posta sistemi yapılandırılmamış.", 503);
         if (!await limited(db, "admin-email-code", 4, 900))
