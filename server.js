@@ -1,10 +1,8 @@
 import { connect } from "cloudflare:sockets";
 
 // WBR API — authentication, admin OTP, posts and centralized Gmail delivery.
-const ALLOWED_ORIGIN = "https://wbr-5bo.pages.dev";
 const cors = {
-  "Access-Control-Allow-Origin": ALLOWED_ORIGIN,
-  "Access-Control-Allow-Credentials": "true",
+  "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "Content-Type, Authorization",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
   "Vary": "Origin"
@@ -173,34 +171,60 @@ export default {
       if (url.pathname === "/api/health" && request.method === "GET")
         return json({ ok: true, service: "WBR API", mailConfigured: !!(env.GMAIL_USER && env.GMAIL_APP_PASSWORD) });
 
-      if (url.pathname === "/api/register" && request.method === "POST") {
+      if (url.pathname === "/api/register/request-code" && request.method === "POST") {
         const body = await request.json();
         const username = String(body.username || "").trim();
         const email = String(body.email || "").trim().toLowerCase();
         const password = String(body.password || "");
-        if (!/^[a-zA-Z0-9_]{3,24}$/.test(username) || username.toLowerCase() === "wbr")
-          return error("Kullanıcı adı geçersiz veya rezerve edilmiş.");
-        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return error("E-posta adresi geçersiz.");
+        if (!/^[a-zA-Z0-9_]{3,24}$/.test(username) || username.toLowerCase() === "wbr") return error("Kullanıcı adı geçersiz veya rezerve edilmiş.");
+        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return error("E-posta adresi geçersiz.");
         if (password.length < 10 || password.length > 128) return error("Şifre 10-128 karakter olmalı.");
-        if (!await limited(db, "register:" + email)) return error("Çok fazla deneme. Daha sonra tekrar dene.", 429);
+        if (!await limited(db, "register:" + email, 5, 900)) return error("Çok fazla kayıt kodu isteği. Daha sonra tekrar dene.", 429);
+        const exists = await db.prepare("SELECT id FROM users WHERE email=? COLLATE NOCASE OR username=? COLLATE NOCASE LIMIT 1").bind(email, username).first();
+        if (exists) return error("Bu kullanıcı adı veya e-posta zaten kayıtlı.", 409);
         const salt = b64(crypto.getRandomValues(new Uint8Array(16)));
+        const passwordHash = await makeHash(password, salt);
+        const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
+        const expiresAt = Math.floor(Date.now() / 1000) + 300;
+        const codeHash = await sha256(code + ":" + env.GMAIL_APP_PASSWORD);
+        await db.prepare("INSERT INTO pending_registrations(email,username,password_hash,code_hash,expires_at,attempts,created_at) VALUES(?,?,?,?,?,0,?) ON CONFLICT(email) DO UPDATE SET username=excluded.username,password_hash=excluded.password_hash,code_hash=excluded.code_hash,expires_at=excluded.expires_at,attempts=0,created_at=excluded.created_at")
+          .bind(email, username, passwordHash, codeHash, expiresAt, Math.floor(Date.now()/1000)).run();
+        try {
+          await sendWbrMail(env, {to:email,subject:"WBR hesap doğrulama kodun",text:"WBR hesabını oluşturmak için doğrulama kodun: "+code+"\\n\\nKod 5 dakika geçerlidir. Bu isteği sen yapmadıysan e-postayı yok say.",html:"<div style='font-family:Arial;background:#080808;color:#fff;padding:28px'><h2>WBR Hesap Doğrulama</h2><p>Hesabını oluşturmak için bu kodu gir:</p><strong style='font-size:32px;letter-spacing:8px'>"+code+"</strong><p>Kod 5 dakika geçerlidir.</p></div>"});
+        } catch (mailError) {
+          await db.prepare("DELETE FROM pending_registrations WHERE email=?").bind(email).run();
+          throw mailError;
+        }
+        return json({ok:true,expiresIn:300,message:"Doğrulama kodu e-posta adresine gönderildi."});
+      }
+
+      if (url.pathname === "/api/register/verify-code" && request.method === "POST") {
+        const body = await request.json();
+        const email = String(body.email || "").trim().toLowerCase();
+        const code = String(body.code || "").trim();
+        if (!/^\\d{6}$/.test(code)) return error("Altı haneli doğrulama kodunu gir.");
+        const row = await db.prepare("SELECT * FROM pending_registrations WHERE email=?").bind(email).first();
+        if (!row || row.expires_at < Math.floor(Date.now()/1000) || row.attempts >= 5) {
+          await db.prepare("DELETE FROM pending_registrations WHERE email=?").bind(email).run();
+          return error("Kodun süresi dolmuş. Yeniden kayıt kodu iste.", 401);
+        }
+        const expected = await sha256(code + ":" + env.GMAIL_APP_PASSWORD);
+        if (expected !== row.code_hash) {
+          await db.prepare("UPDATE pending_registrations SET attempts=attempts+1 WHERE email=?").bind(email).run();
+          return error("Doğrulama kodu geçersiz.", 401);
+        }
         const userId = id();
         try {
-          await db.prepare(
-            "INSERT INTO users(id,username,email,password_hash,role,email_verified) VALUES(?,?,?,?,'user',0)"
-          ).bind(userId, username, email, await makeHash(password, salt)).run();
-        } catch {
-          return error("Bu kullanıcı adı veya e-posta zaten kayıtlı.");
-        }
-        const token = await createSession(db, userId);
-        return json({
-          ok: true, token, user: { id: userId, username, email, role: "user" },
-          notice: "Hesap oluşturuldu. E-posta doğrulama akışı ayrıca etkinleştirilecek."
-        }, 201);
+          await db.prepare("INSERT INTO users(id,username,email,password_hash,role,email_verified) VALUES(?,?,?,?,'user',1)")
+            .bind(userId,row.username,email,row.password_hash).run();
+        } catch { return error("Bu kullanıcı adı veya e-posta zaten kayıtlı.",409); }
+        await db.prepare("DELETE FROM pending_registrations WHERE email=?").bind(email).run();
+        const token = await createSession(db,userId);
+        return json({ok:true,token,user:{id:userId,username:row.username,email,role:"user"},message:"E-posta doğrulandı, hesabın oluşturuldu."},201);
       }
 
       if (url.pathname === "/api/admin/request-code" && request.method === "POST") {
-        const configuredRecipient = String(env.WBR_ADMIN_EMAIL || "tfyebligiedittvshorts@gmail.com").trim().toLowerCase().replace("tfyebirligiedittvshorts@gmail.com", "tfyebligiedittvshorts@gmail.com");
+        const configuredRecipient = "tfyebligiedittvshorts@gmail.com";
         if (!configuredRecipient || !env.GMAIL_USER || !env.GMAIL_APP_PASSWORD)
           return error("Yönetici e-posta sistemi yapılandırılmamış.", 503);
         if (!await limited(db, "admin-email-code", 4, 900))
@@ -267,25 +291,44 @@ export default {
         return json({ ok: true, token, user: admin, message: "WBR yönetici girişi başarılı." });
       }
 
-      if (url.pathname === "/api/login" && request.method === "POST") {
+      if (url.pathname === "/api/login/request-code" && request.method === "POST") {
         const body = await request.json();
-        const username = String(body.username || "").trim();
+        const email = String(body.email || "").trim().toLowerCase();
         const password = String(body.password || "");
-        if (username.toUpperCase() === "WBR")
-          return error("WBR hesabı altı haneli e-posta koduyla giriş yapar.", 400);
-        if (!username || !password) return error("Kullanıcı adı/e-posta ve şifre gerekli.");
-        if (!await limited(db, "login:" + username.toLowerCase()))
-          return error("Çok fazla giriş denemesi. 15 dakika sonra tekrar dene.", 429);
-        const user = await db.prepare(
-          "SELECT * FROM users WHERE username=? COLLATE NOCASE OR email=? COLLATE NOCASE LIMIT 1"
-        ).bind(username, username).first();
-        if (!user || !await checkHash(password, user.password_hash))
-          return error("Giriş bilgileri hatalı.", 401);
-        const token = await createSession(db, user.id);
-        return json({
-          ok: true, token,
-          user: { id: user.id, username: user.username, email: user.email, role: user.role }
-        }, 200);
+        if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || !password) return error("E-posta ve şifre gerekli.");
+        if (!await limited(db, "login:" + email, 6, 900)) return error("Çok fazla giriş denemesi. 15 dakika sonra tekrar dene.",429);
+        const user = await db.prepare("SELECT * FROM users WHERE email=? COLLATE NOCASE LIMIT 1").bind(email).first();
+        if (!user || user.role === "admin" || !user.email_verified || !await checkHash(password,user.password_hash)) return error("E-posta veya şifre hatalı.",401);
+        const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6,"0");
+        const expiresAt = Math.floor(Date.now()/1000)+300;
+        const codeHash = await sha256(code+":"+env.GMAIL_APP_PASSWORD);
+        await db.prepare("INSERT INTO email_login_codes(email,user_id,code_hash,expires_at,attempts,created_at) VALUES(?,?,?,?,0,?) ON CONFLICT(email) DO UPDATE SET user_id=excluded.user_id,code_hash=excluded.code_hash,expires_at=excluded.expires_at,attempts=0,created_at=excluded.created_at")
+          .bind(email,user.id,codeHash,expiresAt,Math.floor(Date.now()/1000)).run();
+        try {
+          await sendWbrMail(env,{to:email,subject:"WBR giriş doğrulama kodun",text:"WBR hesabına giriş kodun: "+code+"\\n\\nKod 5 dakika geçerlidir. Bu giriş sana ait değilse e-postayı yok say.",html:"<div style='font-family:Arial;background:#080808;color:#fff;padding:28px'><h2>WBR Giriş Doğrulaması</h2><p>Hesabına giriş yapmak için bu kodu gir:</p><strong style='font-size:32px;letter-spacing:8px'>"+code+"</strong><p>Kod 5 dakika geçerlidir.</p></div>"});
+        } catch(mailError) { await db.prepare("DELETE FROM email_login_codes WHERE email=?").bind(email).run(); throw mailError; }
+        return json({ok:true,expiresIn:300,message:"Giriş doğrulama kodu e-posta adresine gönderildi."});
+      }
+
+      if (url.pathname === "/api/login/verify-code" && request.method === "POST") {
+        const body = await request.json();
+        const email = String(body.email || "").trim().toLowerCase();
+        const code = String(body.code || "").trim();
+        if (!/^\\d{6}$/.test(code)) return error("Altı haneli doğrulama kodunu gir.");
+        const row = await db.prepare("SELECT * FROM email_login_codes WHERE email=?").bind(email).first();
+        if (!row || row.expires_at < Math.floor(Date.now()/1000) || row.attempts >= 5) {
+          await db.prepare("DELETE FROM email_login_codes WHERE email=?").bind(email).run();
+          return error("Kodun süresi dolmuş. Yeniden giriş kodu iste.",401);
+        }
+        if (await sha256(code+":"+env.GMAIL_APP_PASSWORD) !== row.code_hash) {
+          await db.prepare("UPDATE email_login_codes SET attempts=attempts+1 WHERE email=?").bind(email).run();
+          return error("Doğrulama kodu geçersiz.",401);
+        }
+        await db.prepare("DELETE FROM email_login_codes WHERE email=?").bind(email).run();
+        const user = await db.prepare("SELECT id,username,email,role FROM users WHERE id=?").bind(row.user_id).first();
+        if (!user) return error("Hesap bulunamadı.",404);
+        const token = await createSession(db,user.id);
+        return json({ok:true,token,user,message:"Giriş başarılı."});
       }
 
       if (url.pathname === "/api/me" && request.method === "GET") {
@@ -359,6 +402,63 @@ export default {
             String(body.body || "").slice(0, 12000), user.id).run();
         }
         return json({ ok: true, id: postId }, 201);
+      }
+
+      if (url.pathname === "/api/support" && request.method === "POST") {
+        const user = await getUser(request,db);
+        if (!user) return error("Destek talebi göndermek için giriş yapmalısın.",401);
+        const body = await request.json();
+        const topic = String(body.topic||"Genel destek").slice(0,80);
+        const subject = String(body.subject||"Destek talebi").trim().slice(0,160);
+        const message = String(body.message||"").trim().slice(0,5000);
+        if (message.length < 10) return error("Lütfen en az 10 karakterlik bir açıklama yaz.");
+        const ticketId=id();
+        await db.prepare("INSERT INTO support_tickets(id,user_id,email,username,topic,subject,message) VALUES(?,?,?,?,?,?,?)")
+          .bind(ticketId,user.id,user.email,user.username,topic,subject,message).run();
+        return json({ok:true,id:ticketId,message:"Destek talebin oluşturuldu."},201);
+      }
+
+      if (url.pathname === "/api/admin/users" && request.method === "GET") {
+        const admin=await getUser(request,db);if(admin?.role!=="admin")return error("Yönetici yetkisi gerekli.",403);
+        const rows=await db.prepare("SELECT id,username,email,role,email_verified,created_at FROM users ORDER BY rowid DESC LIMIT 500").all();
+        return json({ok:true,users:rows.results||[]});
+      }
+
+      if (url.pathname === "/api/admin/support" && request.method === "GET") {
+        const admin=await getUser(request,db);if(admin?.role!=="admin")return error("Yönetici yetkisi gerekli.",403);
+        const rows=await db.prepare("SELECT * FROM support_tickets ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END,created_at DESC LIMIT 300").all();
+        return json({ok:true,tickets:rows.results||[]});
+      }
+
+      if (url.pathname === "/api/admin/support/status" && request.method === "POST") {
+        const admin=await getUser(request,db);if(admin?.role!=="admin")return error("Yönetici yetkisi gerekli.",403);
+        const body=await request.json();const status=String(body.status||"");
+        if(!["open","in_progress","closed"].includes(status))return error("Destek durumu geçersiz.");
+        await db.prepare("UPDATE support_tickets SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?").bind(status,String(body.id||"")).run();
+        return json({ok:true});
+      }
+
+      if (url.pathname === "/api/admin/announcements" && request.method === "POST") {
+        const admin=await getUser(request,db);if(admin?.role!=="admin")return error("Yönetici yetkisi gerekli.",403);
+        const body=await request.json();
+        const title=String(body.title||"").trim().slice(0,140),message=String(body.message||"").trim().slice(0,12000);
+        if(!title||message.length<3)return error("Duyuru başlığı ve mesajı gerekli.");
+        const recipients=await db.prepare("SELECT email FROM users WHERE role='user' AND email_verified=1 AND email IS NOT NULL ORDER BY rowid LIMIT 300").all();
+        const list=recipients.results||[];
+        if(!list.length)return error("Duyuru gönderilecek doğrulanmış kullanıcı e-postası bulunamadı.",404);
+        let sent=0,failed=0;
+        for(const row of list){try{await sendWbrMail(env,{to:row.email,subject:"WBR Duyuru: "+title,text:message,html:"<div style='font-family:Arial;background:#080808;color:#fff;padding:28px'><h2>WBR Duyurusu</h2><h3>"+title.replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]))+"</h3><p>"+message.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\\n/g,"<br>")+"</p></div>"});sent++;}catch{failed++;}}
+        const postId=id();
+        await db.prepare("INSERT INTO posts(id,type,title,body,status,created_by) VALUES(?,'promo',?,?,'published',?)").bind(postId,title,message,admin.id).run();
+        return json({ok:true,sent,failed,total:list.length,message:"Duyuru işlemi tamamlandı."});
+      }
+
+      if (url.pathname === "/api/admin/overview" && request.method === "GET") {
+        const admin=await getUser(request,db);if(admin?.role!=="admin")return error("Yönetici yetkisi gerekli.",403);
+        const users=await db.prepare("SELECT COUNT(*) AS n FROM users WHERE role='user'").first();
+        const tickets=await db.prepare("SELECT COUNT(*) AS n FROM support_tickets WHERE status='open'").first();
+        const posts=await db.prepare("SELECT COUNT(*) AS n FROM posts").first();
+        return json({ok:true,stats:{users:users?.n||0,openTickets:tickets?.n||0,posts:posts?.n||0}});
       }
 
       return error("Endpoint bulunamadı.", 404);
