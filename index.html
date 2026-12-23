@@ -94,11 +94,8 @@ let adminCodeRequested=false,adminCodeVerifying=false,adminCodeTimer=null,adminC
 function adminLoginMode(){
  const u=document.getElementById('loginUser');if(!u)return;
  const isAdmin=u.value.trim().toUpperCase()==='WBR';
- const email=document.getElementById('loginEmailWrap'),pass=document.getElementById('loginPassWrap'),button=document.getElementById('loginButton'),code=document.getElementById('adminCodeWrap');
- if(email)email.style.display=isAdmin?'none':'grid';
- if(pass)pass.style.display=isAdmin?'none':'grid';
- if(button)button.style.display=isAdmin?'none':'block';
- if(code)code.style.display=isAdmin&&adminCodeRequested?'grid':'none';
+ const email=document.getElementById('loginEmailWrap'),pass=document.getElementById('loginPassWrap'),button=document.getElementById('loginButton'),code=document.getElementById('adminCodeWrap'),normalCode=document.getElementById('loginCodeWrap'),normalVerify=document.getElementById('loginVerifyButton');
+ if(email)email.style.display='none';if(pass)pass.style.display=isAdmin?'none':'grid';if(button)button.style.display=isAdmin?'none':'block';if(normalCode)normalCode.style.display='none';if(normalVerify)normalVerify.style.display='none';if(code)code.style.display=isAdmin&&adminCodeRequested?'grid':'none';
  if(!isAdmin){adminCodeRequested=false;adminCodeVerifying=false;const c=document.getElementById('adminCode');if(c)c.value='';return;}
  if(!adminCodeRequested){adminCodeRequested=true;requestAdminCode();}
 }
@@ -141,7 +138,7 @@ async function verifyAdminCode(){
   if(adminCodeTimer){clearInterval(adminCodeTimer);adminCodeTimer=null;}
   sessionStorage.setItem('wbr_token',result.token);
   closeModal();document.body.classList.remove('locked');document.getElementById('authGate').style.display='none';
-  toast('WBR yönetici girişi başarılı.');showWbrOrb(true);go('admin');
+  toast('WBR yönetici girişi başarılı.');updateAuthUI(result.user);showWbrOrb(true);go('admin');
  }catch(e){
   if(status)status.textContent=e.message;
   input.value='';adminCodeVerifying=false;
@@ -175,17 +172,99 @@ function placeWbrOrbMenu(){
  window.addEventListener('resize',()=>{if(menu.classList.contains('open'))placeWbrOrbMenu()});
 })();
 
+
+let registerPendingEmail='',loginOtpEmail='',loginOtpRequested=false,otpTimer=null,otpDeadline=0,currentWbrUser=null;
+function updateAuthUI(user){
+ currentWbrUser=user||null;const logged=!!user,isAdmin=user?.role==='admin';
+ ['headerLogin','headerRegister'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display=logged?'none':''});
+ ['headerAccount','headerLogout','accountNav'].forEach(id=>{const e=document.getElementById(id);if(e)e.style.display=logged?'':'none'});
+ const adminNav=document.getElementById('adminNav');if(adminNav)adminNav.style.display=isAdmin?'':'none';
+ const u=document.getElementById('accountUsername'),em=document.getElementById('accountEmail'),role=document.getElementById('accountRole');
+ if(u)u.textContent=user?'@'+user.username:'Hesabım';if(em)em.textContent=user?.email||'WBR yönetici hesabı';if(role)role.textContent=isAdmin?'Yönetici hesabı':'Standart WBR hesabı';
+ showWbrOrb(isAdmin);
+}
+async function logoutUser(){
+ try{await api('/api/logout',{method:'POST',body:'{}'});}catch{}
+ sessionStorage.removeItem('wbr_token');updateAuthUI(null);document.body.classList.add('locked');document.getElementById('authGate').style.display='flex';closeModal();go('home');toast('Oturum kapatıldı.');
+}
+function startOtpTimer(targetId,seconds=300){
+ if(otpTimer)clearInterval(otpTimer);otpDeadline=Date.now()+seconds*1000;
+ const el=document.getElementById(targetId);const tick=()=>{const left=Math.max(0,Math.ceil((otpDeadline-Date.now())/1000));if(el)el.textContent=left?'Kodun geçerlilik süresi: '+String(Math.floor(left/60)).padStart(2,'0')+':'+String(left%60).padStart(2,'0'):'Kodun süresi doldu. Yeni kod iste.';if(!left){clearInterval(otpTimer);otpTimer=null;}};
+ tick();otpTimer=setInterval(tick,1000);
+}
+async function verifyRegistrationCode(){
+ const status=document.getElementById('authStatus'),code=document.getElementById('registerCode')?.value.trim();
+ try{if(!registerPendingEmail)throw new Error('Önce e-posta kodu iste.');const r=await api('/api/register/verify-code',{method:'POST',body:JSON.stringify({email:registerPendingEmail,code})});sessionStorage.setItem('wbr_token',r.token);if(otpTimer)clearInterval(otpTimer);closeModal();document.body.classList.remove('locked');document.getElementById('authGate').style.display='none';updateAuthUI(r.user);go('home');toast('Hesabın oluşturuldu. Ana sayfaya hoş geldin.');}
+ catch(e){if(status)status.textContent=e.message;}
+}
+async function verifyLoginCode(){
+ const status=document.getElementById('authStatus'),code=document.getElementById('loginCode')?.value.trim();
+ try{const r=await api('/api/login/verify-code',{method:'POST',body:JSON.stringify({email:loginOtpEmail,code})});sessionStorage.setItem('wbr_token',r.token);if(otpTimer)clearInterval(otpTimer);closeModal();document.body.classList.remove('locked');document.getElementById('authGate').style.display='none';updateAuthUI(r.user);go('home');toast('Giriş başarılı. Ana sayfaya hoş geldin.');}
+ catch(e){if(status)status.textContent=e.message;}
+}
+async function submitSupport(){
+ const status=document.getElementById('supportStatus');
+ try{const r=await api('/api/support',{method:'POST',body:JSON.stringify({topic:document.getElementById('topic').value,subject:document.getElementById('supportSubject').value,message:document.getElementById('supportmsg').value})});status.textContent='Talebin alındı. Takip numaran: '+r.id;document.getElementById('supportmsg').value='';}
+ catch(e){status.textContent=e.message;}
+}
+async function openAdminModule(id){
+ const view=document.getElementById('adminModuleView');if(!view)return;
+ const labels={overview:'Genel Bakış',mail:'E-posta Duyurusu',announcements:'Duyuru Yönetimi',publish:'İçerik Yayınlama',archive:'İçerik Arşivi',users:'Kullanıcılar',support:'Destek Talepleri',settings:'Yönetici Ayarları ve Çıkış'};
+ if(id==='overview'){
+  try{const r=await api('/api/admin/overview');view.innerHTML='<h3>Genel Bakış</h3><div class="grid"><div class="card"><h3>'+r.stats.users+'</h3><p>Kayıtlı kullanıcı</p></div><div class="card"><h3>'+r.stats.openTickets+'</h3><p>Açık destek talebi</p></div><div class="card"><h3>'+r.stats.posts+'</h3><p>Yayınlanan içerik</p></div></div>';}catch(e){view.textContent=e.message;}return;
+ }
+ if(id==='mail'){
+  view.innerHTML='<h3>Toplu e-posta duyurusu</h3><p class="note">Doğrulanmış WBR kullanıcılarının e-posta adreslerine gönderilir.</p><div class="field"><label>Duyuru başlığı</label><input id="mailTitle" maxlength="140" placeholder="Duyuru başlığı"></div><div class="field"><label>E-posta içeriği</label><textarea id="mailBody" rows="6" maxlength="12000" placeholder="Duyuru metni"></textarea></div><button class="btn primary" onclick="sendAnnouncement()">Duyuruyu e-posta ile gönder</button><p id="mailStatus" class="note"></p>';return;
+ }
+ if(id==='support'){
+  try{const r=await api('/api/admin/support');view.innerHTML='<h3>Destek Talepleri ('+r.tickets.length+')</h3>'+ (r.tickets.length?r.tickets.map(t=>'<div class="item"><strong>'+escapeHTML(t.subject)+' · '+escapeHTML(t.status)+'</strong><small>'+escapeHTML(t.username||t.email)+' / '+escapeHTML(t.topic)+'</small><p>'+escapeHTML(t.message)+'</p><select id="ticket-'+t.id+'"><option value="open">Açık</option><option value="in_progress">İşleniyor</option><option value="closed">Kapalı</option></select> <button class="btn" onclick="setTicketStatus(\''+t.id+'\')">Durumu kaydet</button></div>').join(''):'<p>Henüz destek talebi yok.</p>');}catch(e){view.textContent=e.message;}return;
+ }
+ if(id==='users'){
+  try{const r=await api('/api/admin/users');view.innerHTML='<h3>Kullanıcılar ('+r.users.length+')</h3>'+r.users.map(u=>'<div class="item"><strong>'+escapeHTML(u.username)+'</strong><small>'+escapeHTML(u.email||'E-posta yok')+' · '+escapeHTML(u.role)+' · '+(u.email_verified?'Doğrulandı':'Doğrulanmadı')+'</small></div>').join('');}catch(e){view.textContent=e.message;}return;
+ }
+ if(id==='publish'){
+  view.innerHTML='<h3>İçerik yayınlama</h3><p>WBR Haber Merkezi için yazı ve anket yayınlama.</p><div class="field"><label>Tür</label><select id="postType"><option value="promo">Duyuru</option><option value="text">Yazı</option><option value="poll">Anket</option></select></div><div class="field"><label>Başlık</label><input id="postTitle"></div><div class="field"><label>Metin</label><textarea id="postBody" rows="4"></textarea></div><div class="field"><label>Anket seçenekleri (satır başına bir tane)</label><textarea id="pollOptions" rows="3"></textarea></div><button class="btn primary" onclick="publishPost()">Yayınla</button><p id="adminPostStatus" class="note"></p>';return;
+ }
+ if(id==='settings'){view.innerHTML='<h3>Yönetici Ayarları</h3><p>WBR yönetici oturumunu güvenli biçimde kapat.</p><button class="btn primary" onclick="logoutUser()">WBR hesabından çıkış yap</button>';return;}
+ if(id==='announcements'||id==='archive'){view.innerHTML='<h3>'+labels[id]+'</h3><p>WBR Haber Merkezi duyuruları.</p><button class="btn" onclick="go(\'news\')">Yayınları görüntüle</button>';return;}
+ view.innerHTML='<h3>'+escapeHTML(labels[id]||id)+'</h3><p>Bu modül yönetim paneline eklendi. Ayrıntılı işlemleri güvenli ve test edilmiş şekilde sırayla etkinleştirilecek.</p><span class="status">Modül hazırlanıyor</span>';
+}
+async function sendAnnouncement(){
+ const status=document.getElementById('mailStatus');try{const r=await api('/api/admin/announcements',{method:'POST',body:JSON.stringify({title:document.getElementById('mailTitle').value,message:document.getElementById('mailBody').value})});status.textContent='Gönderildi: '+r.sent+' · Başarısız: '+r.failed+' · Toplam: '+r.total;if(r.failed)status.textContent+=' — Bazı adreslere gönderim başarısız oldu.';toast('WBR e-posta duyurusu işlemi tamamlandı.');}catch(e){status.textContent=e.message;}
+}
+async function setTicketStatus(id){try{await api('/api/admin/support/status',{method:'POST',body:JSON.stringify({id,status:document.getElementById('ticket-'+id).value})});toast('Destek talebi güncellendi.');}catch(e){toast(e.message);}}
+
 function closeModal(){document.getElementById('modalbg').classList.remove('show')}
 let toastTimer;function toast(t){const el=document.getElementById('toast');el.textContent=t;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),3200)}
 async function api(path,options={}){const token=sessionStorage.getItem('wbr_token');const headers={'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{}),...(options.headers||{})};const res=await fetch(API_BASE+path,{...options,credentials:'omit',headers});const data=await res.json().catch(()=>({ok:false,error:'Sunucu yanıtı okunamadı.'}));if(!res.ok||!data.ok)throw new Error(data.error||'İşlem başarısız.');return data}
-async function registerUser(){const status=document.getElementById('authStatus');try{const username=document.getElementById('regUser').value,email=document.getElementById('regEmail').value,password=document.getElementById('regPass').value;if(password!==document.getElementById('regPass2').value)throw new Error('Şifreler eşleşmiyor.');const result=await api('/api/register',{method:'POST',body:JSON.stringify({username,email,password})});if(result.token)sessionStorage.setItem('wbr_token',result.token);status.textContent='Hesabın oluşturuldu.';document.body.classList.remove('locked');document.getElementById('authGate').style.display='none';toast('Kayıt başarılı.');go('account')}catch(e){status.textContent=e.message}}
-async function loginUser(){const status=document.getElementById('authStatus');try{const username=document.getElementById('loginUser').value.trim(),email=document.getElementById('loginEmail')?.value.trim(),password=document.getElementById('loginPass').value;if(!username)throw new Error('Kullanıcı adını yaz.');if(username.toUpperCase()==='WBR')throw new Error('WBR yönetici girişi için e-posta kodunu kullan.');if(!email)throw new Error('E-posta adresi zorunludur.');if(!email.includes('@')||!email.slice(email.indexOf('@')+1).includes('.'))throw new Error('Geçerli bir e-posta adresi yaz.');if(!password)throw new Error('Şifre zorunludur.');const result=await api('/api/login',{method:'POST',body:JSON.stringify({username:email,password})});if(result.token)sessionStorage.setItem('wbr_token',result.token);closeModal();document.body.classList.remove('locked');document.getElementById('authGate').style.display='none';toast('Giriş başarılı.');const me=await api('/api/me');if(me.user.role==='admin')go('admin');else go('account')}catch(e){status.textContent=e.message}}
-async function checkAdmin(){try{const me=await api('/api/me');if(me.user.role!=='admin'){toast('Bu alan yalnızca WBR yöneticisine açıktır.');go('home');return}document.querySelector('#admin .sub').textContent='Yönetici oturumu açık: '+me.user.username;showWbrOrb(true)}catch{toast('Yönetici girişi gerekli.');openModal('login');go('home')}}
+
+async function registerUser(){
+ const status=document.getElementById('authStatus');
+ try{
+  const username=document.getElementById('regUser').value.trim(),email=document.getElementById('regEmail').value.trim(),password=document.getElementById('regPass').value;
+  if(password!==document.getElementById('regPass2').value)throw new Error('Şifreler eşleşmiyor.');
+  const r=await api('/api/register/request-code',{method:'POST',body:JSON.stringify({username,email,password})});
+  registerPendingEmail=email.toLowerCase();document.getElementById('registerCodeWrap').style.display='grid';document.getElementById('registerVerifyButton').style.display='block';document.getElementById('registerCodeButton').textContent='Kodu yeniden gönder';if(status)status.textContent='Doğrulama kodu '+email+' adresine gönderildi.';startOtpTimer('registerTimer',r.expiresIn||300);
+ }catch(e){if(status)status.textContent=e.message;}
+}
+async function loginUser(){
+ const status=document.getElementById('authStatus');
+ try{
+  const username=document.getElementById('loginUser').value.trim();
+  if(username.toUpperCase()==='WBR'){adminLoginMode();return;}
+  const email=username.toLowerCase(),password=document.getElementById('loginPass').value;
+  if(!email||!email.includes('@'))throw new Error('E-posta adresini yaz.');
+  if(!password)throw new Error('Şifreni yaz.');
+  const r=await api('/api/login/request-code',{method:'POST',body:JSON.stringify({email,password})});
+  loginOtpEmail=email;loginOtpRequested=true;document.getElementById('loginCodeWrap').style.display='grid';document.getElementById('loginVerifyButton').style.display='block';document.getElementById('loginButton').textContent='Kodu yeniden gönder';if(status)status.textContent='Giriş kodu '+email+' adresine gönderildi.';startOtpTimer('adminCodeTimer',r.expiresIn||300);
+ }catch(e){if(status)status.textContent=e.message;}
+}
+async function checkAdmin(){try{const me=await api('/api/me');if(me.user.role!=='admin'){toast('Bu alan yalnızca WBR yöneticisine açıktır.');go('home');return}document.getElementById('adminGreeting').textContent='Yönetici oturumu açık: '+me.user.username;updateAuthUI(me.user);showWbrOrb(true)}catch{toast('Yönetici girişi gerekli.');openModal('login');go('home')}}
 async function publishPost(){const status=document.getElementById('adminPostStatus');try{const type=document.getElementById('postType').value;if(type==='video'||type==='photo')throw new Error('Video ve fotoğraf yükleme için R2 deposu henüz etkinleştirilmedi.');const body={type,title:document.getElementById('postTitle').value,body:document.getElementById('postBody').value};if(type==='poll')body.options=document.getElementById('pollOptions').value.split('\n').map(x=>x.trim()).filter(Boolean);await api('/api/admin/posts',{method:'POST',body:JSON.stringify(body)});status.textContent='İçerik yayınlandı.';toast('WBR içeriği yayınlandı.')}catch(e){status.textContent=e.message}}
 async function loadPosts(){const el=document.getElementById('publicPosts');if(!el)return;try{const data=await api('/api/posts');if(!data.posts.length){el.innerHTML='<div class="empty">Henüz yayınlanmış WBR içeriği yok.</div>';return}el.innerHTML=data.posts.map(p=>'<article class="card"><span class="pill">'+String(p.type).toUpperCase()+'</span><h3>'+escapeHTML(p.title||'WBR paylaşımı')+'</h3><p>'+escapeHTML(p.body||'')+'</p><small class="note">'+escapeHTML(p.created_at||'')+'</small></article>').join('')}catch(e){el.innerHTML='<div class="empty">WBR duyuruları şu anda yüklenemiyor.</div>'}}
 function escapeHTML(v){return String(v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 document.getElementById('postType')?.addEventListener('change',()=>{const t=document.getElementById('postType').value;document.getElementById('pollFields').style.display=t==='poll'?'block':'none';document.getElementById('mediaFields').style.display=(t==='video'||t==='photo')?'block':'none'});
 document.getElementById('year').textContent=new Date().getFullYear();
 document.body.classList.add('locked');
-(async()=>{const token=sessionStorage.getItem('wbr_token');if(!token)return;try{const me=await api('/api/me');document.body.classList.remove('locked');document.getElementById('authGate').style.display='none';if(me.user.role==='admin')go('admin');else {showWbrOrb(false);go('account')}}catch{sessionStorage.removeItem('wbr_token');showWbrOrb(false)}})();
+(async()=>{const token=sessionStorage.getItem('wbr_token');if(!token){updateAuthUI(null);return;}try{const me=await api('/api/me');document.body.classList.remove('locked');document.getElementById('authGate').style.display='none';updateAuthUI(me.user);if(me.user.role==='admin')go('admin');else go('home');}catch{sessionStorage.removeItem('wbr_token');updateAuthUI(null);}})();
 </script></body></html>
