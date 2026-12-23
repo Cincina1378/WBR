@@ -168,6 +168,16 @@ export default {
     const db = env.DB;
 
     try {
+      if (url.pathname === "/api/pulse" && request.method === "GET") {
+        const now=Math.floor(Date.now()/1000);
+        const [sessions,users,posts]=await Promise.all([
+          db.prepare("SELECT COUNT(*) AS n FROM sessions WHERE expires_at>?").bind(now).first(),
+          db.prepare("SELECT COUNT(*) AS n FROM users WHERE role='user'").first(),
+          db.prepare("SELECT COUNT(*) AS n FROM posts").first()
+        ]);
+        return json({ok:true,activeSessions:sessions?.n||0,users:users?.n||0,posts:posts?.n||0,checkedAt:now});
+      }
+
       if (url.pathname === "/api/health" && request.method === "GET")
         return json({ ok: true, service: "WBR API", mailConfigured: !!(env.GMAIL_USER && env.GMAIL_APP_PASSWORD) });
 
