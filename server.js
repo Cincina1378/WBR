@@ -206,7 +206,7 @@ export default {
         if (!await limited(db, "admin-email-code", 4, 900))
           return error("Çok fazla kod isteği. 15 dakika sonra tekrar dene.", 429);
         const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1000000).padStart(6, "0");
-        const expiresAt = Math.floor(Date.now() / 1000) + 600;
+        const expiresAt = Math.floor(Date.now() / 1000) + 300;
         const codeHash = await sha256(code + ":" + env.GMAIL_APP_PASSWORD);
         await db.prepare(
           "INSERT INTO admin_login_codes(id,code_hash,expires_at,attempts,created_at) VALUES(1,?,?,0,?) " +
@@ -216,14 +216,14 @@ export default {
           await sendWbrMail(env, {
             to: configuredRecipient,
             subject: "WBR yönetici giriş kodu",
-            text: "WBR yönetim paneline giriş kodun: " + code + "\n\nBu kod 10 dakika geçerlidir. Bu isteği sen yapmadıysan bu e-postayı yok say.",
-            html: "<div style='font-family:Arial,sans-serif;background:#080808;color:#fff;padding:28px;border-radius:12px'><h2>WBR Yönetici Girişi</h2><p>Tek kullanımlık giriş kodun:</p><div style='font-size:32px;font-weight:700;letter-spacing:8px;padding:16px 0'>" + code + "</div><p style='color:#aaa'>Kod 10 dakika geçerlidir. Bu isteği sen yapmadıysan e-postayı yok say.</p></div>"
+            text: "WBR yönetim paneline giriş kodun: " + code + "\n\nBu kod 5 dakika geçerlidir. Bu isteği sen yapmadıysan bu e-postayı yok say.",
+            html: "<div style='font-family:Arial,sans-serif;background:#080808;color:#fff;padding:28px;border-radius:12px'><h2>WBR Yönetici Girişi</h2><p>Tek kullanımlık giriş kodun:</p><div style='font-size:32px;font-weight:700;letter-spacing:8px;padding:16px 0'>" + code + "</div><p style='color:#aaa'>Kod 5 dakika geçerlidir. Bu isteği sen yapmadıysan e-postayı yok say.</p></div>"
           });
         } catch (mailError) {
           await db.prepare("DELETE FROM admin_login_codes WHERE id=1").run();
           throw mailError;
         }
-        return json({ ok: true, message: "Altı haneli kod yönetici e-posta adresine gönderildi." });
+        return json({ ok: true, expiresIn: 300, message: "Altı haneli kod yönetici e-posta adresine gönderildi." });
       }
 
       if (url.pathname === "/api/admin/verify-code" && request.method === "POST") {
